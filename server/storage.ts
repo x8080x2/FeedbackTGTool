@@ -1,38 +1,39 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { botSettings, feedbackLogs, type InsertBotSettings, type BotSettings, type InsertFeedbackLog, type FeedbackLog } from "@shared/schema";
+import { db } from "./db";
+import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getBotSettings(): Promise<BotSettings | undefined>;
+  updateBotSettings(settings: InsertBotSettings): Promise<BotSettings>;
+  createFeedbackLog(log: InsertFeedbackLog): Promise<FeedbackLog>;
+  getFeedbackLogs(): Promise<FeedbackLog[]>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  async getBotSettings(): Promise<BotSettings | undefined> {
+    const [settings] = await db.select().from(botSettings).limit(1);
+    return settings;
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async updateBotSettings(settings: InsertBotSettings): Promise<BotSettings> {
+    const [existing] = await db.select().from(botSettings).limit(1);
+    if (existing) {
+      const [updated] = await db.update(botSettings).set(settings).where(eq(botSettings.id, existing.id)).returning();
+      return updated;
+    } else {
+      const [created] = await db.insert(botSettings).values(settings).returning();
+      return created;
+    }
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async createFeedbackLog(log: InsertFeedbackLog): Promise<FeedbackLog> {
+    const [created] = await db.insert(feedbackLogs).values(log).returning();
+    return created;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async getFeedbackLogs(): Promise<FeedbackLog[]> {
+    return db.select().from(feedbackLogs).orderBy(desc(feedbackLogs.sentAt));
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
